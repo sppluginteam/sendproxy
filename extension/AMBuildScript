@@ -351,7 +351,7 @@ class ExtensionConfig(object):
 
   def HL2Project(self, context, name):
     project = context.LibraryProject(name)
-    proxy = project.Configure(context.cxx, name, '')
+    proxy = project.Configure(self.base_cxx, name, '')
     self.ConfigureForExtension(context, proxy.compiler)
     self.base_cxx = proxy.compiler
     return project
