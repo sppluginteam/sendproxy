@@ -4,12 +4,21 @@ SendProxy Manager - AMBuild configure script.
 
 Supports SourceMod 1.12/1.13, Metamod:Source 1.12/2.0, and x86/x64 builds
 for css, dods and hl2dm. Pass --arch=x86 (default) or --arch=x64.
+
+Requires AMBuild 2.2.4 or later.
 """
 
 import sys
 from ambuild2 import run
 
-builder = run.PrepareBuild(sourcePath=sys.path[0])
+API_VERSION = '2.2.4'
+
+if not run.HasAPI(API_VERSION):
+    sys.stderr.write('AMBuild {0} must be installed to build this project.\n'.format(API_VERSION))
+    sys.stderr.write('http://www.alliedmods.net/ambuild\n')
+    sys.exit(1)
+
+builder = run.BuildParser(sourcePath=sys.path[0], api=API_VERSION)
 
 builder.options.add_option('--hl2sdk-root', type=str, dest='hl2sdk_root', default=None,
                            help='Root search folder for HL2SDKs')
