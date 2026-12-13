@@ -12,27 +12,9 @@
 		}
 	}
 
-	"#default"
-	{
-		"#supported"
-		{
-			"game"		"dod"
-			"game"		"hl2mp"
-			"game"		"cstrike"
-			"game"		"tf"
-		}
-		"Offsets"
-		{
-			"UpdateOnRemove"
-			{
-				"windows"	"105"
-				"linux"		"106"
-			}
-		}
-	}
-
 	// Verified against the current css/dods/hl2dm server binaries
-	// (Windows/Linux x86 + x64). These game sections override #default.
+	// (Windows/Linux x86 + x64). No #default section is used: unverified
+	// values must not leak into games that are not listed below.
 	"cstrike"
 	{
 		"Offsets"
