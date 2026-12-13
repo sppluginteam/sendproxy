@@ -267,7 +267,7 @@ class ExtensionConfig(object):
     compiler.includes += [os.path.join(self.sm_root, 'public')]
     return compiler
 
-  def ConfigureForHL2(self, binary, sdk):
+  def ConfigureForHL2(self, context, binary, sdk):
     compiler = binary.compiler
     mms_path = os.path.join(self.mms_root, 'core')
 
@@ -302,6 +302,9 @@ class ExtensionConfig(object):
         compiler.defines += ['NO_HOOK_MALLOC', 'NO_MALLOC_OVERRIDE']
 
     # ---- libraries ----------------------------------------------------
+    # AMBuild 2.2 removed the Dep() API, so plain path strings are used for
+    # the static libraries. AMBuild scans linkflags/postlink for paths and
+    # turns them into build dependencies automatically.
     if builder.host.platform == 'linux':
       lib_folder = os.path.join(sdk.path, 'lib', 'public',
                                 'linux' if self.arch == 'x86' else 'linux64')
@@ -314,20 +317,22 @@ class ExtensionConfig(object):
     if builder.host.platform in ['linux', 'mac']:
       if self.arch == 'x64':
         compiler.postlink += [
-          compiler.Dep(os.path.join(lib_folder, 'tier1.a')),
-          compiler.Dep(os.path.join(lib_folder, 'mathlib.a')),
+          os.path.join(lib_folder, 'tier1.a'),
+          os.path.join(lib_folder, 'mathlib.a'),
         ]
       else:
         compiler.postlink += [
-          compiler.Dep(os.path.join(lib_folder, 'tier1_i486.a')),
-          compiler.Dep(os.path.join(lib_folder, 'mathlib_i486.a')),
+          os.path.join(lib_folder, 'tier1_i486.a'),
+          os.path.join(lib_folder, 'mathlib_i486.a'),
         ]
     elif builder.host.platform == 'windows':
       for lib in ['tier0', 'tier1', 'vstdlib', 'mathlib']:
         compiler.linkflags.append(
-          compiler.Dep(os.path.join(lib_folder, lib) + '.lib'))
+          os.path.join(lib_folder, lib) + '.lib')
 
-    # Runtime libraries that must be linked next to the binary.
+    # Runtime libraries that must be linked next to the binary. The linker
+    # only sees the bare file name; the symlink that provides it is added as
+    # a weak link dependency so that it is created before the link step runs.
     shared_libs = []
     if builder.host.platform == 'linux':
       shared_libs = ['libtier0_srv.so', 'libvstdlib_srv.so']
@@ -337,15 +342,9 @@ class ExtensionConfig(object):
     for library in shared_libs:
       source_path = os.path.join(lib_folder, library)
       output_path = os.path.join(binary.localFolder, library)
-
-      def make_linker(source_path, output_path):
-        def link(context, binary):
-          cmd_node, (output,) = context.AddSymlink(source_path, output_path)
-          return output
-        return link
-
-      compiler.linkflags[0:0] = [
-        compiler.Dep(library, make_linker(source_path, output_path))]
+      symlink = context.AddSymlink(source_path, output_path)
+      compiler.weaklinkdeps.append(symlink)
+      compiler.postlink.append(library)
 
     return binary
 
@@ -356,9 +355,9 @@ class ExtensionConfig(object):
     self.base_cxx = proxy.compiler
     return project
 
-  def HL2Config(self, project, name, sdk):
+  def HL2Config(self, context, project, name, sdk):
     binary = project.Configure(self.base_cxx.clone(), name, '{0} - {1}'.format(self.tag, sdk.name))
-    return self.ConfigureForHL2(binary, sdk)
+    return self.ConfigureForHL2(context, binary, sdk)
 
 
 Extension = ExtensionConfig()
