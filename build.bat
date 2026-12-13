@@ -72,11 +72,10 @@ if not defined VCBAT (
 
 python --version 2>&1
 if errorlevel 1 ( echo [ERROR] Python not found. & goto :error )
-python -c "import ambuild" >nul 2>&1
+python -c "from ambuild2 import run" >nul 2>&1
 if errorlevel 1 (
-  if not exist "%SCRIPT_DIR%\ambuild" git clone https://github.com/alliedmodders/ambuild "%SCRIPT_DIR%\ambuild"
   python -m pip install --upgrade pip setuptools wheel
-  python -m pip install --upgrade "%SCRIPT_DIR%\ambuild" || goto :error
+  python -m pip install --upgrade git+https://github.com/alliedmodders/ambuild || goto :error
 )
 
 REM ---------- build both architectures ----------

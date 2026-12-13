@@ -7,7 +7,7 @@ for css, dods and hl2dm. Pass --arch=x86 (default) or --arch=x64.
 """
 
 import sys
-from ambuild import run
+from ambuild2 import run
 
 builder = run.PrepareBuild(sourcePath=sys.path[0])
 
