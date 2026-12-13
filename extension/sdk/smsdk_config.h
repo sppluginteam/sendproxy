@@ -52,11 +52,16 @@
  */
 #define SMEXT_LINK(name) SDKExtension *g_pExtensionIface = name;
 
-/**
+/** 
  * @brief Sets whether or not this plugin required Metamod.
  * NOTE: Uncomment to enable, comment to disable.
+ *
+ * This extension is a plain SourceMod extension: it is loaded by SourceMod
+ * and uses the SDKHooks extension for entity tracking. It must NOT be built
+ * as a Metamod:Source plugin, because Metamod:Source 2.0 dropped SourceHook
+ * in favour of KHook and therefore cannot load SourceHook based plugins.
  */
-#define SMEXT_CONF_METAMOD		
+/*#define SMEXT_CONF_METAMOD*/
 
 /** Enable interfaces you want to use here by uncommenting lines */
 #define SMEXT_ENABLE_FORWARDSYS

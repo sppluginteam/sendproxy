@@ -40,9 +40,6 @@
  * @brief Implement extension code here.
  */
 
-SH_DECL_HOOK1_void(IServerGameClients, ClientDisconnect, SH_NOATTRIB, false, edict_t*);
-SH_DECL_HOOK1_void(IServerGameDLL, GameFrame, SH_NOATTRIB, false, bool);
-
 SendProxyManager g_SendProxyManager;		/**< Global singleton for extension's main interface */
 SMEXT_LINK(&g_SendProxyManager);
 
@@ -53,12 +50,8 @@ CUtlVector<SendPropHookGamerules> g_HooksGamerules;
 CUtlVector<PropChangeHook> g_ChangeHooks;
 CUtlVector<PropChangeHookGamerules> g_ChangeHooksGamerules;
 
-IServerGameEnts *gameents = nullptr;
-IServerGameClients *gameclients = nullptr;
 ISDKTools *g_pSDKTools = nullptr;
 ISDKHooks *g_pSDKHooks = nullptr;
-
-ConVar *sv_parallel_packentities = nullptr;
 
 static cell_t Native_Hook(IPluginContext* pContext, const cell_t* params);
 static cell_t Native_HookGameRules(IPluginContext* pContext, const cell_t* params);
@@ -105,6 +98,8 @@ const sp_nativeinfo_t g_MyNatives[] = {
 
 void SendProxyManager::OnEntityDestroyed(CBaseEntity* pEnt)
 {
+	// For networked entities EntityToBCompatRef() yields the entity index,
+	// which is exactly what the hooks store in objectID.
 	int idx = gamehelpers->EntityToBCompatRef(pEnt);
 	for (int i = 0; i < g_Hooks.Count(); i++)
 	{
@@ -122,25 +117,6 @@ void SendProxyManager::OnEntityDestroyed(CBaseEntity* pEnt)
 	}
 }
 
-void Hook_ClientDisconnect(edict_t* pEnt)
-{
-	for (int i = 0; i < g_Hooks.Count(); i++)
-	{
-		if (g_Hooks[i].objectID == gamehelpers->IndexOfEdict(pEnt))
-		{
-			g_SendProxyManager.UnhookProxy(i);
-			i--;
-		}
-	}
-
-	for (int i = 0; i < g_ChangeHooks.Count(); i++)
-	{
-		if (g_ChangeHooks[i].objectID == gamehelpers->IndexOfEdict(pEnt))
-			g_ChangeHooks.Remove(i--);
-	}
-	RETURN_META(MRES_IGNORED);
-}
-
 void Hook_GameFrame(bool simulating)
 {
 	if (simulating)
@@ -151,8 +127,9 @@ void Hook_GameFrame(bool simulating)
 			{
 				case Prop_Int:
 				{
-					edict_t* pEnt = gamehelpers->EdictOfIndex(g_ChangeHooks[i].objectID);
-					CBaseEntity* pEntity = gameents->EdictToBaseEntity(pEnt);
+					CBaseEntity* pEntity = gamehelpers->ReferenceToEntity(g_ChangeHooks[i].objectID);
+					if (!pEntity)
+						break;
 					int iCurrent = *(int*)((unsigned char*)pEntity + g_ChangeHooks[i].Offset);
 					if (iCurrent != g_ChangeHooks[i].iLastValue)
 						{
@@ -171,8 +148,9 @@ void Hook_GameFrame(bool simulating)
 				}
 				case Prop_Float:
 				{
-					edict_t* pEnt = gamehelpers->EdictOfIndex(g_ChangeHooks[i].objectID);
-					CBaseEntity* pEntity = gameents->EdictToBaseEntity(pEnt);
+					CBaseEntity* pEntity = gamehelpers->ReferenceToEntity(g_ChangeHooks[i].objectID);
+					if (!pEntity)
+						break;
 					float flCurrent = *(float*)((unsigned char*)pEntity + g_ChangeHooks[i].Offset);
 					if (flCurrent != g_ChangeHooks[i].flLastValue)
 					{
@@ -191,8 +169,9 @@ void Hook_GameFrame(bool simulating)
 				}
 				case Prop_String:
 				{
-					edict_t* pEnt = gamehelpers->EdictOfIndex(g_ChangeHooks[i].objectID);
-					CBaseEntity* pEntity = gameents->EdictToBaseEntity(pEnt);
+					CBaseEntity* pEntity = gamehelpers->ReferenceToEntity(g_ChangeHooks[i].objectID);
+					if (!pEntity)
+						break;
 					const char* szCurrent = (const char*)((unsigned char*)pEntity + g_ChangeHooks[i].Offset);
 					if (strcmp(szCurrent, g_ChangeHooks[i].szLastValue.c_str()) != 0)
 					{
@@ -282,8 +261,8 @@ void Hook_GameFrame(bool simulating)
 			}
 		}
 	}
-	RETURN_META(MRES_IGNORED);
 }
+
 bool SendProxyManager::SDK_OnLoad(char *error, size_t maxlength, bool late)
 {
 	IGameConfig* pGameConf = nullptr;
@@ -320,6 +299,17 @@ void SendProxyManager::SDK_OnAllLoaded()
 	{
 		g_pSDKHooks->AddEntityListener(this);
 	}
+
+	// SourceMod's game frame hook replaces the SourceHook GameFrame detour
+	// that older versions of this extension used.
+	g_pSM->AddGameFrameHook(Hook_GameFrame);
+
+	// If we don't disable parallel entity packing the sendproxy extension can
+	// crash the server (see https://forums.alliedmods.net/showpost.php?p=2540106&postcount=324).
+	// The cvar does not exist on every engine/mod; in that case the console
+	// prints an "unknown command" notice, which is harmless.
+	g_pSM->LogMessage(myself, "Disabling parallel entity packing for safety.");
+	gamehelpers->ServerCommand("sv_parallel_packentities 0");
 }
 
 void SendProxyManager::SDK_OnUnload()
@@ -328,8 +318,10 @@ void SendProxyManager::SDK_OnUnload()
 	{
 		g_Hooks[i].pVar->SetProxyFn(g_Hooks[i].pRealProxy);
 	}
-	SH_REMOVE_HOOK(IServerGameClients, ClientDisconnect, gameclients, SH_STATIC(Hook_ClientDisconnect), false);
-	SH_REMOVE_HOOK(IServerGameDLL, GameFrame, gamedll, SH_STATIC(Hook_GameFrame), false);
+	g_Hooks.RemoveAll();
+	g_ChangeHooks.RemoveAll();
+
+	g_pSM->RemoveGameFrameHook(Hook_GameFrame);
 
 	plsys->RemovePluginsListener(&g_SendProxyManager);
 	if( g_pSDKHooks )
@@ -345,27 +337,6 @@ void SendProxyManager::OnCoreMapEnd()
 		UnhookProxyGamerules(i);
 		i--;
 	}
-}
-
-bool SendProxyManager::SDK_OnMetamodLoad(ISmmAPI *ismm, char *error, size_t maxlen, bool late)
-{
-	GET_V_IFACE_ANY(GetServerFactory, gameents, IServerGameEnts, INTERFACEVERSION_SERVERGAMEENTS);
-	GET_V_IFACE_ANY(GetServerFactory, gameclients, IServerGameClients, INTERFACEVERSION_SERVERGAMECLIENTS);
-	GET_V_IFACE_ANY(GetEngineFactory, g_pCVar, ICvar, CVAR_INTERFACE_VERSION);
-	SH_ADD_HOOK(IServerGameDLL, GameFrame, gamedll, SH_STATIC(Hook_GameFrame), false);
-	SH_ADD_HOOK(IServerGameClients, ClientDisconnect, gameclients, SH_STATIC(Hook_ClientDisconnect), false);
-	
-	// If we don't disable parallel entity packing the sendproxy extension can
-	// crash the server (see https://forums.alliedmods.net/showpost.php?p=2540106&postcount=324).
-	// The cvar does not exist on every engine/mod, so a missing cvar is only a
-	// warning - it must not prevent the extension from loading.
-	sv_parallel_packentities = g_pCVar->FindVar("sv_parallel_packentities");
-	if (sv_parallel_packentities)
-		sv_parallel_packentities->SetValue(0);
-	else
-		g_pSM->LogError(myself, "WARNING: sv_parallel_packentities not found; parallel packing may not be disabled.");
-	
-	return true;
 }
 
 void SendProxyManager::OnPluginUnloaded(IPlugin *plugin)
@@ -573,7 +544,7 @@ bool CallString(SendPropHook hook, char **ret)
 	IPluginFunction *callback = hook.pCallback;
 	char value[4096];
 	const char *src;
-	CBaseEntity *pbe = gameents->EdictToBaseEntity(hook.pEnt);
+	CBaseEntity *pbe = gamehelpers->ReferenceToEntity(hook.objectID);
 	if (!pbe)
 		return false;
 	src = (char *)((unsigned char*)pbe + hook.Offset);
@@ -913,7 +884,9 @@ static cell_t Native_HookPropChange(IPluginContext* pContext, const cell_t* para
 	pProp = info.prop;
 	int offset = info.actual_offset;
 	SendPropType type = pProp->GetType();
-	CBaseEntity* pEntity = gameents->EdictToBaseEntity(pEnt);
+	CBaseEntity* pEntity = gamehelpers->ReferenceToEntity(entity);
+	if (!pEntity)
+		return pContext->ThrowNativeError("Invalid edict %d", entity);
 
 	switch (type)
 	{

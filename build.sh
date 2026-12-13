@@ -2,7 +2,7 @@
 # ============================================================
 #  SendProxy Manager - Linux build (x86 + x64, css/dods/hl2dm)
 #
-#  Dependency paths: SM_PATH, MMS_PATH, HL2_ROOT env vars, or
+#  Dependency paths: SM_PATH, MMS_PATH (optional), HL2_ROOT env vars, or
 #  deps/, ./, ../ search. Usage: ./build.sh [--no-archive]
 # ============================================================
 set -euo pipefail
@@ -34,14 +34,20 @@ elif [[ -d "${SCRIPT_DIR}/../hl2sdk-css/public" ]]; then
   HL2_ROOT="${HL2_ROOT:-${SCRIPT_DIR}/..}"
 fi
 
-echo "  SourceMod : ${SM_PATH}"
-echo "  Metamod   : ${MMS_PATH}"
-echo "  HL2SDK    : ${HL2_ROOT}"
+echo "  SourceMod : ${SM_PATH:-<not found>}"
+echo "  Metamod   : ${MMS_PATH:-<not found, optional>}"
+echo "  HL2SDK    : ${HL2_ROOT:-<not found>}"
 echo "  SDKs      : ${SDKS}"
 
-[[ -f "${SM_PATH}/public/smsdk_ext.h" ]] || { echo "[ERROR] SourceMod not found." >&2; exit 1; }
-[[ -f "${MMS_PATH}/core/metamod_plugins.cpp" ]] || { echo "[ERROR] Metamod:Source not found." >&2; exit 1; }
-[[ -d "${HL2_ROOT}/hl2sdk-css/public" ]] || { echo "[ERROR] hl2sdk-css not found." >&2; exit 1; }
+[[ -n "${SM_PATH:-}" && -f "${SM_PATH}/public/smsdk_ext.h" ]] || { echo "[ERROR] SourceMod not found." >&2; exit 1; }
+[[ -n "${HL2_ROOT:-}" && -d "${HL2_ROOT}/hl2sdk-css/public" ]] || { echo "[ERROR] hl2sdk-css not found." >&2; exit 1; }
+
+# Metamod:Source is optional: this extension is a plain SourceMod extension
+# and does not link against Metamod. Only validate it when one was found.
+if [[ -n "${MMS_PATH:-}" && ! -f "${MMS_PATH}/core/metamod_plugins.cpp" ]]; then
+  echo "[WARN] MMS_PATH does not look like a Metamod:Source checkout; ignoring it."
+  MMS_PATH=""
+fi
 
 if ! python3 -c "from ambuild2 import run" 2>/dev/null; then
   python3 -m pip install --user --upgrade pip setuptools wheel
@@ -65,10 +71,14 @@ build_one() {
   echo "----------------------------------------"
   rm -rf "${build_dir}"
   mkdir -p "${build_dir}"
+  local mms_args=()
+  if [[ -n "${MMS_PATH:-}" ]]; then
+    mms_args=(--mms-path "${MMS_PATH}")
+  fi
   (
     cd "${build_dir}"
     python3 "${SCRIPT_DIR}/extension/configure.py" \
-      --sm-path "${SM_PATH}" --mms-path "${MMS_PATH}" \
+      --sm-path "${SM_PATH}" "${mms_args[@]+"${mms_args[@]}"}" \
       --hl2sdk-root "${HL2_ROOT}" --sdks="${SDKS}" \
       --enable-optimize --arch="${arch}"
     ambuild

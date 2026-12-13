@@ -40,18 +40,25 @@
 #include "dt_send.h"
 #include "server_class.h"
 #include "convar.h"
+#include "edict.h"
+#include <tier0/threadtools.h>
 #include <string>
 #include <ISDKHooks.h>
 
-#define GET_CONVAR(name) \
-	name = g_pCVar->FindVar(#name); \
-	if (name == nullptr) { \
-		if (error != nullptr && maxlen != 0) { \
-			ismm->Format(error, maxlen, "Could not find ConVar: " #name); \
-		} \
-		return false; \
-	}
-	
+// The Source 2003 based SDKs (css/dods/hl2dm) do not ship Valve's
+// AUTO_LOCK_FM() macro, so provide a small equivalent built on top of
+// CThreadFastMutex from tier0/threadtools.h.
+class CAutoLockFM
+{
+public:
+	explicit CAutoLockFM(CThreadFastMutex &mutex) : m_mutex(mutex) { m_mutex.Lock(); }
+	~CAutoLockFM() { m_mutex.Unlock(); }
+private:
+	CThreadFastMutex &m_mutex;
+};
+
+#define AUTO_LOCK_FM(mutex) CAutoLockFM autoLock_##mutex(mutex)
+
 enum {
 	Prop_Int = 0,
 	Prop_Float = 1, 
@@ -143,12 +150,6 @@ public:
 	void UnhookProxyGamerules(int i);
 public: // ISMEntityListener
 	virtual void OnEntityDestroyed(CBaseEntity *pEntity);
-public:
-#if defined SMEXT_CONF_METAMOD
-	virtual bool SDK_OnMetamodLoad(ISmmAPI *ismm, char *error, size_t maxlen, bool late);
-	//virtual bool SDK_OnMetamodUnload(char *error, size_t maxlength);
-	//virtual bool SDK_OnMetamodPauseChange(bool paused, char *error, size_t maxlength);
-#endif
 };
 
 #endif // _INCLUDE_SOURCEMOD_EXTENSION_PROPER_H_

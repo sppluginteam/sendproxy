@@ -2,8 +2,11 @@
 """
 SendProxy Manager - AMBuild configure script.
 
-Supports SourceMod 1.12/1.13, Metamod:Source 1.12/2.0, and x86/x64 builds
-for css, dods and hl2dm. Pass --arch=x86 (default) or --arch=x64.
+Supports SourceMod 1.12/1.13 and x86/x64 builds for css, dods and hl2dm.
+Pass --arch=x86 (default) or --arch=x64.
+
+A Metamod:Source checkout may be supplied with --mms-path, but it is
+optional: this extension is a plain SourceMod extension.
 
 Requires AMBuild 2.2.4 or later.
 """

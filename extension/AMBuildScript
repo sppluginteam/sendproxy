@@ -146,9 +146,16 @@ class ExtensionConfig(object):
       if not self.mms_root:
         self.mms_root = ResolveEnvPath('MMSOURCE_DEV', 'mmsource-central')
 
-    if not self.mms_root or not os.path.isdir(self.mms_root):
-      raise Exception('Could not find a source copy of Metamod:Source')
-    self.mms_root = Normalize(self.mms_root)
+    # The extension is a plain SourceMod extension: it is loaded by SourceMod
+    # and relies on the SDKHooks extension. It therefore does not link against
+    # or include any Metamod:Source headers, which keeps it compatible with
+    # Metamod:Source 2.0 (that release replaced SourceHook with KHook).
+    # A Metamod:Source checkout is still accepted (and validated when given)
+    # so that the CI can pin the Metamod version it builds against.
+    if self.mms_root and os.path.isdir(self.mms_root):
+      self.mms_root = Normalize(self.mms_root)
+    else:
+      self.mms_root = None
 
   def configure(self):
     builder.cxx = builder.DetectCxx()
@@ -157,7 +164,7 @@ class ExtensionConfig(object):
 
     if cxx.like('gcc'):
       self.configure_gcc(cxx)
-    elif cxx.vendor == 'msvc':
+    elif cxx.like('msvc'):
       self.configure_msvc(cxx)
 
     if builder.cm.args.opt == '1':
@@ -194,8 +201,8 @@ class ExtensionConfig(object):
     ]
     cxx.linkflags += [m_flag]
 
-    have_gcc = cxx.vendor == 'gcc'
-    have_clang = cxx.vendor == 'clang'
+    have_gcc = cxx.vendor.name == 'gcc'
+    have_clang = cxx.vendor.name == 'clang'
     if have_clang or (have_gcc and cxx.version >= '4.6'):
       cxx.cflags += ['-Wno-narrowing']
     if have_clang or (have_gcc and cxx.version >= '4.7'):
@@ -234,9 +241,9 @@ class ExtensionConfig(object):
   def configure_linux(self, cxx):
     cxx.defines += ['_LINUX', 'POSIX', 'LINUX']
     cxx.linkflags += ['-Wl,--exclude-libs,ALL', '-lm']
-    if cxx.vendor == 'gcc':
+    if cxx.vendor.name == 'gcc':
       cxx.linkflags += ['-static-libgcc']
-    elif cxx.vendor == 'clang':
+    elif cxx.vendor.name == 'clang':
       cxx.linkflags += ['-lgcc_eh']
 
   def configure_mac(self, cxx):
@@ -269,9 +276,6 @@ class ExtensionConfig(object):
 
   def ConfigureForHL2(self, context, binary, sdk):
     compiler = binary.compiler
-    mms_path = os.path.join(self.mms_root, 'core')
-
-    compiler.cxxincludes += [mms_path, os.path.join(mms_path, 'sourcehook')]
 
     defines = ['SE_' + PossibleSDKs[i].define + '=' + PossibleSDKs[i].code
                for i in PossibleSDKs]
@@ -350,9 +354,13 @@ class ExtensionConfig(object):
 
   def HL2Project(self, context, name):
     project = context.LibraryProject(name)
-    proxy = project.Configure(self.base_cxx, name, '')
-    self.ConfigureForExtension(context, proxy.compiler)
-    self.base_cxx = proxy.compiler
+    # Build a compiler that carries the extension include paths/defines and
+    # use it as the template for every per-engine binary. We must not create
+    # a project proxy for it: an AMBuild 2.2 proxy without sources would
+    # still emit a (source-less) link step.
+    base = self.base_cxx.clone()
+    self.ConfigureForExtension(context, base)
+    self.base_cxx = base
     return project
 
   def HL2Config(self, context, project, name, sdk):

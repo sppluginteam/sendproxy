@@ -2,10 +2,11 @@
 REM ============================================================
 REM SendProxy Manager - Windows build (x86 + x64, css/dods/hl2dm)
 REM
-REM Requirements: Visual Studio 2019/2022 (C++), Python 3, AMBuild,
-REM and source checkouts of SourceMod, Metamod:Source and the three
-REM hl2sdk branches. Paths can be supplied via SM_PATH, MMS_PATH and
-REM HL2_ROOT, or placed under deps\, in the repo root, or in ..\
+REM Requirements: Visual Studio 2019/2022/2026 (C++), Python 3, AMBuild,
+REM and source checkouts of SourceMod and the three hl2sdk branches.
+REM Metamod:Source is optional (the extension is a plain SourceMod extension).
+REM Paths can be supplied via SM_PATH, MMS_PATH and HL2_ROOT, or placed
+REM under deps\, in the repo root, or in ..\
 REM
 REM Usage: build.bat [--no-zip]
 REM ============================================================
@@ -43,13 +44,12 @@ if not defined HL2_ROOT if exist "%SCRIPT_DIR%\..\hl2sdk-css\public" set "HL2_RO
 :hl2_found
 
 echo   SourceMod : %SM_PATH%
-echo   Metamod   : %MMS_PATH%
+if defined MMS_PATH (echo   Metamod   : %MMS_PATH%) else (echo   Metamod   : not found ^(optional^))
 echo   HL2SDK    : %HL2_ROOT%
 echo   SDKs      : %SENDPROXY_SDKS%
 echo.
 
 if not defined SM_PATH goto :error
-if not defined MMS_PATH goto :error
 if not defined HL2_ROOT goto :error
 
 REM ---------- vcvarsall ----------
@@ -137,7 +137,12 @@ mkdir "%SCRIPT_DIR%\build_%ARCH%"
 call "%VCBAT%" %VCVARS%
 if errorlevel 1 exit /b 1
 cd /d "%SCRIPT_DIR%\build_%ARCH%"
-python "%SCRIPT_DIR%\extension\configure.py" --sm-path "%SM_PATH%" --mms-path "%MMS_PATH%" --hl2sdk-root "%HL2_ROOT%" --sdks=%SENDPROXY_SDKS% --enable-optimize --arch=%ARCH%
+REM Metamod:Source is optional (the extension is a plain SourceMod extension).
+if defined MMS_PATH (
+  python "%SCRIPT_DIR%\extension\configure.py" --sm-path "%SM_PATH%" --mms-path "%MMS_PATH%" --hl2sdk-root "%HL2_ROOT%" --sdks=%SENDPROXY_SDKS% --enable-optimize --arch=%ARCH%
+) else (
+  python "%SCRIPT_DIR%\extension\configure.py" --sm-path "%SM_PATH%" --hl2sdk-root "%HL2_ROOT%" --sdks=%SENDPROXY_SDKS% --enable-optimize --arch=%ARCH%
+)
 if errorlevel 1 exit /b 1
 ambuild
 if errorlevel 1 exit /b 1
