@@ -8,6 +8,7 @@ for css, dods and hl2dm. Pass --arch=x86 (default) or --arch=x64.
 Requires AMBuild 2.2.4 or later.
 """
 
+import os
 import sys
 try:
     from ambuild2 import run
@@ -27,7 +28,11 @@ if ambuild_version.startswith('2.1'):
     sys.stderr.write("AMBuild 2.2 or higher is required; please update\n")
     sys.exit(1)
 
-builder = run.BuildParser(sourcePath=sys.path[0], api='2.2')
+# The source path is the directory containing this script (the "extension"
+# folder), which holds AMBuildScript / AMBuilder / PackageScript.
+source_path = os.path.dirname(os.path.abspath(__file__))
+
+builder = run.BuildParser(sourcePath=source_path, api='2.2')
 builder.options.add_argument('--mms-path', type=str, dest='mms_path', default=None,
                            help='Path to Metamod:Source')
 builder.options.add_argument('--sm-path', type=str, dest='sm_path', default=None,
