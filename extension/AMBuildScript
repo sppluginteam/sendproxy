@@ -151,7 +151,9 @@ class ExtensionConfig(object):
     self.mms_root = Normalize(self.mms_root)
 
   def configure(self):
-    cxx = builder.DetectCxx()
+    builder.cxx = builder.DetectCxx()
+    self.base_cxx = builder.cxx
+    cxx = builder.cxx
 
     if cxx.like('gcc'):
       self.configure_gcc(cxx)
@@ -349,11 +351,13 @@ class ExtensionConfig(object):
 
   def HL2Project(self, context, name):
     project = context.LibraryProject(name)
-    self.ConfigureForExtension(context, project.compiler)
+    proxy = project.Configure(context.cxx, name, '')
+    self.ConfigureForExtension(context, proxy.compiler)
+    self.base_cxx = proxy.compiler
     return project
 
   def HL2Config(self, project, name, sdk):
-    binary = project.Configure(name, '{0} - {1}'.format(self.tag, sdk.name))
+    binary = project.Configure(self.base_cxx.clone(), name, '{0} - {1}'.format(self.tag, sdk.name))
     return self.ConfigureForHL2(binary, sdk)
 
 
