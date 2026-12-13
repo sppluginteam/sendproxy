@@ -348,7 +348,7 @@ class ExtensionConfig(object):
     return binary
 
   def HL2Project(self, context, name):
-    project = context.compiler.LibraryProject(name)
+    project = context.LibraryProject(name)
     self.ConfigureForExtension(context, project.compiler)
     return project
 
