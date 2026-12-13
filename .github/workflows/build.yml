@@ -73,10 +73,13 @@ jobs:
         with:
           python-version: '3.11'
 
+      - name: Clone AMBuild
+        run: git clone https://github.com/alliedmodders/ambuild ambuild
+
       - name: Install AMBuild
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install --upgrade ambuild
+          python -m pip install --upgrade pip setuptools wheel
+          python -m pip install --upgrade ./ambuild
 
       - name: Install 32-bit toolchain (Linux)
         if: runner.os == 'Linux'

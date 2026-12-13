@@ -44,7 +44,9 @@ echo "  SDKs      : ${SDKS}"
 [[ -d "${HL2_ROOT}/hl2sdk-css/public" ]] || { echo "[ERROR] hl2sdk-css not found." >&2; exit 1; }
 
 if ! python3 -c "import ambuild" 2>/dev/null; then
-  python3 -m pip install --user --upgrade ambuild
+  [[ -d "${SCRIPT_DIR}/ambuild" ]] || git clone https://github.com/alliedmodders/ambuild "${SCRIPT_DIR}/ambuild"
+  python3 -m pip install --user --upgrade pip setuptools wheel
+  python3 -m pip install --user --upgrade "${SCRIPT_DIR}/ambuild"
 fi
 
 if [[ "$(uname -m)" == "x86_64" ]]; then
