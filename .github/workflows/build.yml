@@ -1,0 +1,181 @@
+name: Build SendProxy
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ${{ matrix.os }} / SM ${{ matrix.sm }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-22.04]
+        sm: ['1.12', '1.13']
+        include:
+          - sm: '1.12'
+            sm_ref: '1.12-dev'
+            mms_ref: '1.12-dev'
+          - sm: '1.13'
+            # SourceMod 1.13 and Metamod:Source 2.0 live on master.
+            sm_ref: 'master'
+            mms_ref: 'master'
+    steps:
+      - name: Checkout SendProxy
+        uses: actions/checkout@v4
+
+      - name: Checkout SourceMod ${{ matrix.sm_ref }}
+        uses: actions/checkout@v4
+        with:
+          repository: alliedmodders/sourcemod
+          ref: ${{ matrix.sm_ref }}
+          path: deps/sourcemod
+          submodules: recursive
+
+      - name: Checkout Metamod:Source ${{ matrix.mms_ref }}
+        uses: actions/checkout@v4
+        with:
+          repository: alliedmodders/metamod-source
+          ref: ${{ matrix.mms_ref }}
+          path: deps/mmsource
+          submodules: recursive
+
+      - name: Checkout hl2sdk-css
+        uses: actions/checkout@v4
+        with:
+          repository: alliedmodders/hl2sdk
+          ref: css
+          path: deps/hl2sdk-css
+
+      - name: Checkout hl2sdk-dods
+        uses: actions/checkout@v4
+        with:
+          repository: alliedmodders/hl2sdk
+          ref: dods
+          path: deps/hl2sdk-dods
+
+      - name: Checkout hl2sdk-hl2dm
+        uses: actions/checkout@v4
+        with:
+          repository: alliedmodders/hl2sdk
+          ref: hl2dm
+          path: deps/hl2sdk-hl2dm
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install AMBuild
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --upgrade ambuild
+
+      - name: Install 32-bit toolchain (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-multilib g++-multilib libstdc++6:i386
+
+      - name: Build (x86 + x64, css + dods + hl2dm) - Windows
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: build.bat --no-zip
+
+      - name: Build (x86 + x64, css + dods + hl2dm) - Linux
+        if: runner.os == 'Linux'
+        run: |
+          chmod +x ./build.sh
+          ./build.sh --no-archive
+
+      - name: Upload dist
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.os }}-sm${{ matrix.sm }}
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    name: Release packages
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout SendProxy
+        uses: actions/checkout@v4
+
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          path: artifacts
+
+      - name: Extract version
+        id: version
+        run: |
+          VERSION=$(grep -oP 'SMEXT_CONF_VERSION\s+"\K[^"]+' extension/sdk/smsdk_config.h)
+          echo "VERSION=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Detected version: ${VERSION}"
+
+      - name: Assemble per-game / per-SM-version / per-OS archives
+        env:
+          VERSION: ${{ steps.version.outputs.VERSION }}
+        run: |
+          set -euo pipefail
+          mkdir -p packages
+          for SM in 1.12 1.13; do
+            for OSNAME in windows linux; do
+              # Runner labels are windows-2022 / ubuntu-22.04.
+              case "$OSNAME" in
+                windows) SRC="artifacts/dist-windows-2022-sm${SM}" ;;
+                linux)   SRC="artifacts/dist-ubuntu-22.04-sm${SM}" ;;
+              esac
+              EXT=dll
+              [[ "$OSNAME" == "linux" ]] && EXT=so
+              for GAME in css dods hl2dm; do
+                STAGE="stage/${GAME}-sm${SM}-${OSNAME}"
+                mkdir -p "$STAGE/addons/sourcemod/extensions/x64" \
+                         "$STAGE/addons/sourcemod/scripting/include" \
+                         "$STAGE/addons/sourcemod/gamedata"
+                cp "$SRC/addons/sourcemod/extensions/sendproxy.ext.2.${GAME}.${EXT}" \
+                   "$STAGE/addons/sourcemod/extensions/"
+                cp "$SRC/addons/sourcemod/extensions/x64/sendproxy.ext.2.${GAME}.${EXT}" \
+                   "$STAGE/addons/sourcemod/extensions/x64/"
+                cp "$SRC/addons/sourcemod/extensions/sendproxy.autoload" \
+                   "$STAGE/addons/sourcemod/extensions/"
+                cp "$SRC/addons/sourcemod/scripting/include/sendproxy.inc" \
+                   "$STAGE/addons/sourcemod/scripting/include/"
+                if [[ -f "gamedata/sendproxy.txt" ]]; then
+                  cp "gamedata/sendproxy.txt" "$STAGE/addons/sourcemod/gamedata/"
+                fi
+                (cd "$STAGE" && zip -qr "../../packages/SendProxy-${VERSION}-${GAME}-sm${SM}-${OSNAME}.zip" addons)
+                rm -rf "$STAGE"
+              done
+            done
+          done
+          echo "Created packages:"
+          ls -l packages
+
+      - name: Create source archive
+        run: git archive --format=zip --output="SendProxy-${{ steps.version.outputs.VERSION }}-source.zip" HEAD
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.VERSION }}
+          name: SendProxy v${{ steps.version.outputs.VERSION }}
+          make_latest: true
+          files: |
+            packages/SendProxy-*-sm1.12-*.zip
+            packages/SendProxy-*-sm1.13-*.zip
+            SendProxy-*-source.zip
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

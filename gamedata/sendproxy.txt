@@ -1,0 +1,78 @@
+"Games"
+{
+	"csgo"
+	{
+		"Offsets"
+		{
+			"UpdateOnRemove"
+			{
+				"windows"	"109"
+				"linux"		"110"
+			}
+		}
+	}
+
+	"#default"
+	{
+		"#supported"
+		{
+			"game"		"dod"
+			"game"		"hl2mp"
+			"game"		"cstrike"
+			"game"		"tf"
+		}
+		"Offsets"
+		{
+			"UpdateOnRemove"
+			{
+				"windows"	"105"
+				"linux"		"106"
+			}
+		}
+	}
+
+	// Verified against the current css/dods/hl2dm server binaries
+	// (Windows/Linux x86 + x64). These game sections override #default.
+	"cstrike"
+	{
+		"Offsets"
+		{
+			"UpdateOnRemove"
+			{
+				"windows"	"108"
+				"windows64"	"108"
+				"linux"		"109"
+				"linux64"	"109"
+			}
+		}
+		"GameRulesProxy"	"CCSGameRulesProxy"
+	}
+	"dod"
+	{
+		"Offsets"
+		{
+			"UpdateOnRemove"
+			{
+				"windows"	"107"
+				"windows64"	"107"
+				"linux"		"108"
+				"linux64"	"108"
+			}
+		}
+		"GameRulesProxy"	"CDODGameRulesProxy"
+	}
+	"hl2mp"
+	{
+		"Offsets"
+		{
+			"UpdateOnRemove"
+			{
+				"windows"	"108"
+				"windows64"	"108"
+				"linux"		"109"
+				"linux64"	"109"
+			}
+		}
+		"GameRulesProxy"	"CHL2MPGameRulesProxy"
+	}
+}

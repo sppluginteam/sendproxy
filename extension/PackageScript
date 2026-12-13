@@ -1,49 +1,49 @@
 # vim: set ts=8 sts=2 sw=2 tw=99 et ft=python:
 import os
 
-# This is where the files will be output to
-# package is the default
 builder.SetBuildFolder('package')
 
-# Add any folders you need to this list
+# SourceMod loads 64-bit extensions from extensions/x64/ with the same file
+# name as the 32-bit ones.
+ext_dir = 'addons/sourcemod/extensions'
+if Extension.arch == 'x64':
+  ext_dir = os.path.join(ext_dir, 'x64')
+
 folder_list = [
-  'addons/sourcemod/extensions',
+  ext_dir,
   'addons/sourcemod/scripting/include',
+  'addons/sourcemod/gamedata',
 ]
 
-# Create the distribution folder hierarchy.
 folder_map = {}
 for folder in folder_list:
   norm_folder = os.path.normpath(folder)
   folder_map[folder] = builder.AddFolder(norm_folder)
 
-# Do all straight-up file copies from the source tree.
-def CopyFiles(src, dest, files):
-  if not dest:
-    dest = src
-  dest_entry = folder_map[dest]
-  for source_file in files:
-    source_path = os.path.join(builder.sourcePath, src, source_file)
-    builder.AddCopy(source_path, dest_entry)
+repo_root = os.path.abspath(os.path.join(builder.sourcePath, os.pardir))
 
-# Include files 
-CopyFiles('include', 'addons/sourcemod/scripting/include',
-  [ '../../addons/sourcemod/scripting/include/sendproxy.inc', ]
-)
+def AddCopyFromFile(src, dest):
+  if os.path.isfile(src):
+    builder.AddCopy(src, folder_map[dest])
 
-# GameData files
-#CopyFiles('gamedata', 'addons/sourcemod/gamedata',
-#  [ '../../addons/sourcemod/gamedata/sendproxy.txt',
-#  ]
-#)
+# SourcePawn include (auto-loads the extension via "public Extension").
+AddCopyFromFile(os.path.join(repo_root, 'addons', 'sourcemod', 'scripting',
+                             'include', 'sendproxy.inc'),
+                'addons/sourcemod/scripting/include')
 
-# Config Files
-#CopyFiles('configs', 'addons/sourcemod/configs',
-#  [ 'configfile.cfg',
-#  'otherconfig.cfg,
-#  ]
-#)
+# Autoload marker: one zero-byte file at the extensions root covers both
+# architectures on a server that has both binaries installed.
+if Extension.arch == 'x86':
+  AddCopyFromFile(os.path.join(repo_root, 'addons', 'sourcemod', 'extensions',
+                               'sendproxy.autoload'),
+                  'addons/sourcemod/extensions')
 
-# Copy binaries.
+# Generated SourceMod gamedata for css / dods / hl2dm (data only; this
+# extension itself uses SDKHooks and does not require it).
+# Single canonical gamedata file (original sendproxy.txt).
+AddCopyFromFile(os.path.join(repo_root, 'gamedata', 'sendproxy.txt'),
+                'addons/sourcemod/gamedata')
+
+# Binaries.
 for cxx_task in Extension.extensions:
-  builder.AddCopy(cxx_task.binary, folder_map['addons/sourcemod/extensions'])
+  builder.AddCopy(cxx_task.binary, folder_map[ext_dir])

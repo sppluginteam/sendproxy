@@ -73,7 +73,19 @@ static cell_t Native_HookPropChangeGameRules(IPluginContext* pContext, const cel
 static cell_t Native_UnhookPropChange(IPluginContext* pContext, const cell_t* params);
 static cell_t Native_UnhookPropChangeGameRules(IPluginContext* pContext, const cell_t* params);
 
-const char *g_szGameRulesProxy;
+// SourceMod's sdktools.games does not declare GameRulesProxy for every mod.
+// Fall back to the well-known class name for the engine we were built for.
+#if defined(SE_CSS) && SOURCE_ENGINE == SE_CSS
+#define SENDPROXY_DEFAULT_GAMERULES "CCSGameRulesProxy"
+#elif defined(SE_DODS) && SOURCE_ENGINE == SE_DODS
+#define SENDPROXY_DEFAULT_GAMERULES "CDODGameRulesProxy"
+#elif defined(SE_HL2DM) && SOURCE_ENGINE == SE_HL2DM
+#define SENDPROXY_DEFAULT_GAMERULES "CHL2MPGameRulesProxy"
+#else
+#define SENDPROXY_DEFAULT_GAMERULES nullptr
+#endif
+
+const char *g_szGameRulesProxy = SENDPROXY_DEFAULT_GAMERULES;
 
 const sp_nativeinfo_t g_MyNatives[] = {
 	{"SendProxy_Hook", Native_Hook},
@@ -99,6 +111,7 @@ void SendProxyManager::OnEntityDestroyed(CBaseEntity* pEnt)
 		if (g_Hooks[i].objectID == idx)
 		{
 			g_SendProxyManager.UnhookProxy(i);
+			i--;
 		}
 	}
 
@@ -114,7 +127,10 @@ void Hook_ClientDisconnect(edict_t* pEnt)
 	for (int i = 0; i < g_Hooks.Count(); i++)
 	{
 		if (g_Hooks[i].objectID == gamehelpers->IndexOfEdict(pEnt))
+		{
 			g_SendProxyManager.UnhookProxy(i);
+			i--;
+		}
 	}
 
 	for (int i = 0; i < g_ChangeHooks.Count(); i++)
@@ -270,19 +286,23 @@ void Hook_GameFrame(bool simulating)
 }
 bool SendProxyManager::SDK_OnLoad(char *error, size_t maxlength, bool late)
 {
-	IGameConfig* pGameConf;
-
+	IGameConfig* pGameConf = nullptr;
 	char conf_error[255];
-	if (!gameconfs->LoadGameConfigFile("sdktools.games", &pGameConf, conf_error, sizeof(conf_error)))
+
+	// Prefer this extension's own gamedata (sendproxy.txt), which carries the
+	// original gamedata values plus GameRulesProxy for css/dods/hl2dm. Fall
+	// back to SourceMod's sdktools.games when it is not installed.
+	if (gameconfs->LoadGameConfigFile("sendproxy", &pGameConf, conf_error, sizeof(conf_error)) ||
+	    gameconfs->LoadGameConfigFile("sdktools.games", &pGameConf, conf_error, sizeof(conf_error)))
 	{
-		if (conf_error[0])
-			snprintf(error, maxlength, "Could not read config file sdktools.games.txt: %s", conf_error);
-		return false;
+		const char *szConfigured = pGameConf->GetKeyValue("GameRulesProxy");
+		if (szConfigured && *szConfigured)
+			g_szGameRulesProxy = szConfigured;
+		gameconfs->CloseGameConfigFile(pGameConf);
 	}
-	
-	g_szGameRulesProxy = pGameConf->GetKeyValue("GameRulesProxy");
-	
-	gameconfs->CloseGameConfigFile(pGameConf);
+
+	if (!g_szGameRulesProxy)
+		g_pSM->LogError(myself, "WARNING: no GameRulesProxy class known; gamerules hooks are unavailable.");
 
 	sharesys->RegisterLibrary(myself, "sendproxy");
 	plsys->AddPluginsListener(&g_SendProxyManager);
@@ -335,8 +355,15 @@ bool SendProxyManager::SDK_OnMetamodLoad(ISmmAPI *ismm, char *error, size_t maxl
 	SH_ADD_HOOK(IServerGameDLL, GameFrame, gamedll, SH_STATIC(Hook_GameFrame), false);
 	SH_ADD_HOOK(IServerGameClients, ClientDisconnect, gameclients, SH_STATIC(Hook_ClientDisconnect), false);
 	
-	GET_CONVAR(sv_parallel_packentities);
-	sv_parallel_packentities->SetValue(0);//If we don't do that the sendproxy extension will crash the server (Post ref: https://forums.alliedmods.net/showpost.php?p=2540106&postcount=324 )
+	// If we don't disable parallel entity packing the sendproxy extension can
+	// crash the server (see https://forums.alliedmods.net/showpost.php?p=2540106&postcount=324).
+	// The cvar does not exist on every engine/mod, so a missing cvar is only a
+	// warning - it must not prevent the extension from loading.
+	sv_parallel_packentities = g_pCVar->FindVar("sv_parallel_packentities");
+	if (sv_parallel_packentities)
+		sv_parallel_packentities->SetValue(0);
+	else
+		g_pSM->LogError(myself, "WARNING: sv_parallel_packentities not found; parallel packing may not be disabled.");
 	
 	return true;
 }
@@ -371,7 +398,6 @@ bool SendProxyManager::AddHookToList(SendPropHook hook)
 		if (g_Hooks[i].pVar == hook.pVar && g_Hooks[i].objectID == hook.objectID)
 			return false;
 	}
-	CBaseEntity *pbe = gameents->EdictToBaseEntity(hook.pEnt);
 	g_Hooks.AddToTail(hook);
 	return true;
 }
@@ -467,7 +493,6 @@ bool CallInt(SendPropHook hook, int *ret)
 	AUTO_LOCK_FM(g_WorkMutex);
 
 	IPluginFunction *callback = hook.pCallback;
-	CBaseEntity *pbe = gameents->EdictToBaseEntity(hook.pEnt);
 	cell_t value = *ret;
 	cell_t result = Pl_Continue;
 	callback->PushCell(hook.objectID);
@@ -507,7 +532,6 @@ bool CallFloat(SendPropHook hook, float *ret)
 	AUTO_LOCK_FM(g_WorkMutex);
 
 	IPluginFunction *callback = hook.pCallback;
-	CBaseEntity *pbe = gameents->EdictToBaseEntity(hook.pEnt);
 	float value = *ret;
 	cell_t result = Pl_Continue;
 	callback->PushCell(hook.objectID);
@@ -550,8 +574,11 @@ bool CallString(SendPropHook hook, char **ret)
 	char value[4096];
 	const char *src;
 	CBaseEntity *pbe = gameents->EdictToBaseEntity(hook.pEnt);
+	if (!pbe)
+		return false;
 	src = (char *)((unsigned char*)pbe + hook.Offset);
-	strncpy(value, src, sizeof(value));
+	strncpy(value, src, sizeof(value) - 1);
+	value[sizeof(value) - 1] = '\0';
 	cell_t result = Pl_Continue;
 	callback->PushCell(hook.objectID);
 	callback->PushString(hook.pVar->GetName());
@@ -580,7 +607,8 @@ bool CallStringGamerules(SendPropHookGamerules hook, char **ret)
 	char value[4096];
 	const char *src;
 	src = (char *)((unsigned char*)pGamerules + hook.Offset);
-	strncpy(value, src, sizeof(value));
+	strncpy(value, src, sizeof(value) - 1);
+	value[sizeof(value) - 1] = '\0';
 	cell_t result = Pl_Continue;
 	callback->PushString(hook.pVar->GetName());
 	callback->PushStringEx(value, 4096, SM_PARAM_STRING_UTF8 | SM_PARAM_STRING_COPY, SM_PARAM_COPYBACK);
@@ -662,7 +690,7 @@ void GlobalProxy(const SendProp *pProp, const void *pStructBase, const void* pDa
 
 					if (CallInt(g_Hooks[i], &result))
 					{
-						long data = result;
+						int data = result;
 
 						g_Hooks[i].pRealProxy(pProp, pStructBase, &data, pOut, iElement, objectID);
 						return;
@@ -741,7 +769,7 @@ void GlobalProxyGamerules(const SendProp *pProp, const void *pStructBase, const 
 
 					if (CallIntGamerules(g_HooksGamerules[i], &result))
 					{
-						long data = result;
+						int data = result;
 
 						g_HooksGamerules[i].pRealProxy(pProp, pStructBase, &data, pOut, iElement, objectID);
 						return;
@@ -806,7 +834,7 @@ void GlobalProxyGamerules(const SendProp *pProp, const void *pStructBase, const 
 	{
 		if (g_HooksGamerules[i].pVar == pProp)
 		{
-			g_Hooks[i].pRealProxy(pProp, pStructBase, pData, pOut, iElement, objectID);
+			g_HooksGamerules[i].pRealProxy(pProp, pStructBase, pData, pOut, iElement, objectID);
 			return;
 		}
 	}
@@ -825,10 +853,14 @@ static cell_t Native_UnhookPropChange(IPluginContext* pContext, const cell_t* pa
 	int entity = params[1];
 	char* name;
 	edict_t* pEnt = gamehelpers->EdictOfIndex(entity);
+	if (!pEnt || pEnt->IsFree() || !pEnt->GetNetworkable())
+		return pContext->ThrowNativeError("Invalid edict %d", entity);
 	pContext->LocalToString(params[2], &name);
 	IPluginFunction *callback = pContext->GetFunctionById(params[3]);
 	sm_sendprop_info_t info;
 	ServerClass *sc = pEnt->GetNetworkable()->GetServerClass();
+	if (!sc)
+		return pContext->ThrowNativeError("Cannot find ServerClass for entity %d", entity);
 	gamehelpers->FindSendPropInfo(sc->GetName(), name, &info);
 	
 	for (int i = 0; i < g_ChangeHooks.Count(); i++)
@@ -843,6 +875,8 @@ static cell_t Native_UnhookPropChangeGameRules(IPluginContext* pContext, const c
 {
 	char* name;
 	pContext->LocalToString(params[1], &name);
+	if (!g_szGameRulesProxy)
+		return pContext->ThrowNativeError("GameRulesProxy class is unknown on this mod");
 	IPluginFunction *callback = pContext->GetFunctionById(params[2]);
 	sm_sendprop_info_t info;
 	gamehelpers->FindSendPropInfo(g_szGameRulesProxy, name, &info);
@@ -864,12 +898,16 @@ static cell_t Native_HookPropChange(IPluginContext* pContext, const cell_t* para
 	int entity = params[1];
 	char* name;
 	edict_t* pEnt = gamehelpers->EdictOfIndex(entity);
+	if (!pEnt || pEnt->IsFree() || !pEnt->GetNetworkable())
+		return pContext->ThrowNativeError("Invalid edict %d", entity);
 	pContext->LocalToString(params[2], &name);
 	IPluginFunction *callback = pContext->GetFunctionById(params[3]);
 	SendProp *pProp = nullptr;
 	PropChangeHook hook;
 	sm_sendprop_info_t info;
 	ServerClass *sc = pEnt->GetNetworkable()->GetServerClass();
+	if (!sc)
+		return pContext->ThrowNativeError("Cannot find ServerClass for entity %d", entity);
 	gamehelpers->FindSendPropInfo(sc->GetName(), name, &info);
 
 	pProp = info.prop;
@@ -899,6 +937,8 @@ static cell_t Native_HookPropChangeGameRules(IPluginContext* pContext, const cel
 	char* name;
 	pContext->LocalToString(params[1], &name);
 	IPluginFunction *callback = pContext->GetFunctionById(params[2]);
+	if (!g_szGameRulesProxy)
+		return pContext->ThrowNativeError("GameRulesProxy class is unknown on this mod");
 	SendProp *pProp = nullptr;
 	PropChangeHookGamerules hook;
 	sm_sendprop_info_t info;
@@ -945,6 +985,8 @@ static cell_t Native_Hook(IPluginContext* pContext, const cell_t* params)
 	char* name;
 	pContext->LocalToString(params[2], &name);
 	edict_t* pEnt = gamehelpers->EdictOfIndex(entity);
+	if (!pEnt || pEnt->IsFree() || !pEnt->GetNetworkable())
+		return pContext->ThrowNativeError("Invalid edict %d", entity);
 	int propType = params[3];
 	IPluginFunction *callback = pContext->GetFunctionById(params[4]);
 	SendProp *pProp = nullptr;
@@ -1032,6 +1074,8 @@ static cell_t Native_HookGameRules(IPluginContext* pContext, const cell_t* param
 	char* name;
 	pContext->LocalToString(params[1], &name);
 	int propType = params[2];
+	if (!g_szGameRulesProxy)
+		return pContext->ThrowNativeError("GameRulesProxy class is unknown on this mod");
 	IPluginFunction *callback = pContext->GetFunctionById(params[3]);
 	SendProp *pProp = nullptr;
 	sm_sendprop_info_t info;
@@ -1119,7 +1163,11 @@ static cell_t Native_HookArrayProp(IPluginContext* pContext, const cell_t* param
 	IPluginFunction *callback = pContext->GetFunctionById(params[5]);
 	
 	edict_t* pEnt = gamehelpers->EdictOfIndex(entity);
+	if (!pEnt || pEnt->IsFree() || !pEnt->GetNetworkable())
+		return pContext->ThrowNativeError("Invalid edict %d", entity);
 	ServerClass *sc = pEnt->GetNetworkable()->GetServerClass();
+	if (!sc)
+		return pContext->ThrowNativeError("Cannot find ServerClass for entity %d", entity);
 	sm_sendprop_info_t info;
 	gamehelpers->FindSendPropInfo(sc->GetName(), propName, &info);
 	if (!info.prop)

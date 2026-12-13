@@ -1,0 +1,144 @@
+@echo off
+REM ============================================================
+REM SendProxy Manager - Windows build (x86 + x64, css/dods/hl2dm)
+REM
+REM Requirements: Visual Studio 2019/2022 (C++), Python 3, AMBuild,
+REM and source checkouts of SourceMod, Metamod:Source and the three
+REM hl2sdk branches. Paths can be supplied via SM_PATH, MMS_PATH and
+REM HL2_ROOT, or placed under deps\, in the repo root, or in ..\
+REM
+REM Usage: build.bat [--no-zip]
+REM ============================================================
+
+setlocal EnableDelayedExpansion
+echo [START] SendProxy Windows Build
+
+set SCRIPT_DIR=%~dp0
+if "%SCRIPT_DIR:~-1%"=="\" set "SCRIPT_DIR=%SCRIPT_DIR:~0,-1%"
+
+set DO_ZIP=1
+if /I "%~1"=="--no-zip" set DO_ZIP=0
+if not defined SENDPROXY_SDKS set "SENDPROXY_SDKS=css,dods,hl2dm"
+
+REM ---------- dependencies ----------
+set "SM_PATH="
+if defined SM_PATH goto :sm_found
+if exist "%SCRIPT_DIR%\deps\sourcemod\public\smsdk_ext.h" set "SM_PATH=%SCRIPT_DIR%\deps\sourcemod"
+if not defined SM_PATH if exist "%SCRIPT_DIR%\sourcemod\public\smsdk_ext.h" set "SM_PATH=%SCRIPT_DIR%\sourcemod"
+if not defined SM_PATH if exist "%SCRIPT_DIR%\..\sourcemod\public\smsdk_ext.h" set "SM_PATH=%SCRIPT_DIR%\..\sourcemod"
+:sm_found
+
+set "MMS_PATH="
+if defined MMS_PATH goto :mms_found
+if exist "%SCRIPT_DIR%\deps\mmsource\core\metamod_plugins.cpp" set "MMS_PATH=%SCRIPT_DIR%\deps\mmsource"
+if not defined MMS_PATH if exist "%SCRIPT_DIR%\mmsource\core\metamod_plugins.cpp" set "MMS_PATH=%SCRIPT_DIR%\mmsource"
+if not defined MMS_PATH if exist "%SCRIPT_DIR%\..\mmsource\core\metamod_plugins.cpp" set "MMS_PATH=%SCRIPT_DIR%\..\mmsource"
+:mms_found
+
+set "HL2_ROOT="
+if defined HL2_ROOT goto :hl2_found
+if exist "%SCRIPT_DIR%\deps\hl2sdk-css\public" set "HL2_ROOT=%SCRIPT_DIR%\deps"
+if not defined HL2_ROOT if exist "%SCRIPT_DIR%\hl2sdk-css\public" set "HL2_ROOT=%SCRIPT_DIR%"
+if not defined HL2_ROOT if exist "%SCRIPT_DIR%\..\hl2sdk-css\public" set "HL2_ROOT=%SCRIPT_DIR%\.."
+:hl2_found
+
+echo   SourceMod : %SM_PATH%
+echo   Metamod   : %MMS_PATH%
+echo   HL2SDK    : %HL2_ROOT%
+echo   SDKs      : %SENDPROXY_SDKS%
+echo.
+
+if not defined SM_PATH goto :error
+if not defined MMS_PATH goto :error
+if not defined HL2_ROOT goto :error
+
+REM ---------- vcvarsall ----------
+set "VCBAT="
+for %%P in (
+  "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvarsall.bat"
+  "C:\Program Files\Microsoft Visual Studio\2022\Professional\VC\Auxiliary\Build\vcvarsall.bat"
+  "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvarsall.bat"
+  "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvarsall.bat"
+  "C:\Program Files (x86)\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvarsall.bat"
+  "C:\Program Files\Microsoft Visual Studio\2019\Community\VC\Auxiliary\Build\vcvarsall.bat"
+  "C:\Program Files (x86)\Microsoft Visual Studio\2019\BuildTools\VC\Auxiliary\Build\vcvarsall.bat"
+) do (
+  if exist %%P if not defined VCBAT set "VCBAT=%%~P"
+)
+if not defined VCBAT (
+  echo [ERROR] vcvarsall.bat not found.
+  goto :error
+)
+
+python --version 2>&1
+if errorlevel 1 ( echo [ERROR] Python not found. & goto :error )
+python -c "import ambuild" >nul 2>&1
+if errorlevel 1 ( python -m pip install --upgrade ambuild || goto :error )
+
+REM ---------- build both architectures ----------
+call :build_one x86 x86 || goto :error
+call :build_one x64 x64 || goto :error
+
+REM ---------- stage dist ----------
+echo.
+echo [STAGE] Assembling release folder...
+set "DIST=%SCRIPT_DIR%\dist"
+if exist "%DIST%" rmdir /s /q "%DIST%"
+mkdir "%DIST%\addons\sourcemod\extensions\x64" 2>nul
+mkdir "%DIST%\addons\sourcemod\scripting\include" 2>nul
+mkdir "%DIST%\addons\sourcemod\gamedata" 2>nul
+
+for %%G in (css dods hl2dm) do (
+  if exist "%SCRIPT_DIR%\build_x86\package\addons\sourcemod\extensions\sendproxy.ext.2.%%G.dll" (
+    copy /Y "%SCRIPT_DIR%\build_x86\package\addons\sourcemod\extensions\sendproxy.ext.2.%%G.dll" "%DIST%\addons\sourcemod\extensions\" >nul
+  ) else (
+    echo [ERROR] 32-bit binary for %%G missing.
+    goto :error
+  )
+  if exist "%SCRIPT_DIR%\build_x64\package\addons\sourcemod\extensions\x64\sendproxy.ext.2.%%G.dll" (
+    copy /Y "%SCRIPT_DIR%\build_x64\package\addons\sourcemod\extensions\x64\sendproxy.ext.2.%%G.dll" "%DIST%\addons\sourcemod\extensions\x64\" >nul
+  ) else (
+    echo [ERROR] 64-bit binary for %%G missing.
+    goto :error
+  )
+)
+
+if exist "%SCRIPT_DIR%\addons\sourcemod\scripting\include\sendproxy.inc" copy /Y "%SCRIPT_DIR%\addons\sourcemod\scripting\include\sendproxy.inc" "%DIST%\addons\sourcemod\scripting\include\" >nul
+copy /Y NUL "%DIST%\addons\sourcemod\extensions\sendproxy.autoload" >nul
+if exist "%SCRIPT_DIR%\gamedata\sendproxy.txt" copy /Y "%SCRIPT_DIR%\gamedata\sendproxy.txt" "%DIST%\addons\sourcemod\gamedata\" >nul
+
+set "VERSION=1.3.0"
+for /f "tokens=3 delims= " %%V in ('findstr /R /C:"SMEXT_CONF_VERSION" "%SCRIPT_DIR%\extension\sdk\smsdk_config.h"') do set "RAW=%%V"
+if defined RAW ( set "RAW=!RAW:"=!" & set "VERSION=!RAW!" )
+
+if "%DO_ZIP%"=="1" (
+  powershell -NoProfile -Command "Compress-Archive -Path '%DIST%\*' -DestinationPath '%SCRIPT_DIR%\SendProxy-%VERSION%-all-windows.zip' -Force"
+)
+
+echo [OK] Built version %VERSION%
+echo   dist\ -^> %DIST%
+exit /b 0
+
+:build_one
+set "ARCH=%1"
+set "VCVARS=%2"
+echo ----------------------------------------
+echo   Building for %ARCH%
+echo ----------------------------------------
+if exist "%SCRIPT_DIR%\build_%ARCH%" rmdir /s /q "%SCRIPT_DIR%\build_%ARCH%"
+mkdir "%SCRIPT_DIR%\build_%ARCH%"
+call "%VCBAT%" %VCVARS%
+if errorlevel 1 exit /b 1
+cd /d "%SCRIPT_DIR%\build_%ARCH%"
+python "%SCRIPT_DIR%\extension\configure.py" --sm-path "%SM_PATH%" --mms-path "%MMS_PATH%" --hl2sdk-root "%HL2_ROOT%" --sdks=%SENDPROXY_SDKS% --enable-optimize --arch=%ARCH%
+if errorlevel 1 exit /b 1
+ambuild
+if errorlevel 1 exit /b 1
+cd /d "%SCRIPT_DIR%"
+echo   [OK] %ARCH% complete.
+exit /b 0
+
+:error
+echo [BUILD FAILED]
+endlocal
+exit /b 1
