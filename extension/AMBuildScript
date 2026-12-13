@@ -17,7 +17,7 @@ import os, sys
 _cross_tp = os.environ.get('SENDPROXY_TARGET_PLATFORM')
 if _cross_tp in ('windows', 'linux', 'mac'):
   try:
-    builder.target_platform = _cross_tp
+    builder.host.platform = _cross_tp
   except Exception:
     pass
 
@@ -103,7 +103,7 @@ class ExtensionConfig(object):
 
     for sdk_name in PossibleSDKs:
       sdk = PossibleSDKs[sdk_name]
-      if builder.target_platform not in sdk.platform:
+      if builder.host.platform not in sdk.platform:
         continue
       if builder.options.hl2sdk_root:
         sdk_path = os.path.join(builder.options.hl2sdk_root, sdk.folder)
@@ -163,11 +163,11 @@ class ExtensionConfig(object):
     if builder.options.debug == '1':
       cxx.defines += ['DEBUG', '_DEBUG']
 
-    if builder.target_platform == 'linux':
+    if builder.host.platform == 'linux':
       self.configure_linux(cxx)
-    elif builder.target_platform == 'mac':
+    elif builder.host.platform == 'mac':
       self.configure_mac(cxx)
-    elif builder.target_platform == 'windows':
+    elif builder.host.platform == 'windows':
       self.configure_windows(cxx)
 
     cxx.includes += [os.path.join(self.sm_root, 'public')]
@@ -296,20 +296,20 @@ class ExtensionConfig(object):
 
     # Needed for sendprop value changes on the Orange Box engines.
     if sdk.name in ['css', 'hl2dm', 'dods', 'bms', 'sdk2013']:
-      if builder.target_platform in ['linux', 'mac']:
+      if builder.host.platform in ['linux', 'mac']:
         compiler.defines += ['NO_HOOK_MALLOC', 'NO_MALLOC_OVERRIDE']
 
     # ---- libraries ----------------------------------------------------
-    if builder.target_platform == 'linux':
+    if builder.host.platform == 'linux':
       lib_folder = os.path.join(sdk.path, 'lib', 'public',
                                 'linux' if self.arch == 'x86' else 'linux64')
-    elif builder.target_platform == 'mac':
+    elif builder.host.platform == 'mac':
       lib_folder = os.path.join(sdk.path, 'lib', 'public',
                                 'osx32' if self.arch == 'x86' else 'osx64')
     else:
       lib_folder = os.path.join(sdk.path, 'lib', 'public', self.arch)
 
-    if builder.target_platform in ['linux', 'mac']:
+    if builder.host.platform in ['linux', 'mac']:
       if self.arch == 'x64':
         compiler.postlink += [
           compiler.Dep(os.path.join(lib_folder, 'tier1.a')),
@@ -320,16 +320,16 @@ class ExtensionConfig(object):
           compiler.Dep(os.path.join(lib_folder, 'tier1_i486.a')),
           compiler.Dep(os.path.join(lib_folder, 'mathlib_i486.a')),
         ]
-    elif builder.target_platform == 'windows':
+    elif builder.host.platform == 'windows':
       for lib in ['tier0', 'tier1', 'vstdlib', 'mathlib']:
         compiler.linkflags.append(
           compiler.Dep(os.path.join(lib_folder, lib) + '.lib'))
 
     # Runtime libraries that must be linked next to the binary.
     shared_libs = []
-    if builder.target_platform == 'linux':
+    if builder.host.platform == 'linux':
       shared_libs = ['libtier0_srv.so', 'libvstdlib_srv.so']
-    elif builder.target_platform == 'mac':
+    elif builder.host.platform == 'mac':
       shared_libs = ['libtier0.dylib', 'libvstdlib.dylib']
 
     for library in shared_libs:
