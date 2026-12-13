@@ -22,26 +22,17 @@ if /I "%~1"=="--no-zip" set DO_ZIP=0
 if not defined SENDPROXY_SDKS set "SENDPROXY_SDKS=css,dods,hl2dm"
 
 REM ---------- dependencies ----------
-set "SM_PATH="
-if defined SM_PATH goto :sm_found
-if exist "%SCRIPT_DIR%\deps\sourcemod\public\smsdk_ext.h" set "SM_PATH=%SCRIPT_DIR%\deps\sourcemod"
+if not defined SM_PATH if exist "%SCRIPT_DIR%\deps\sourcemod\public\smsdk_ext.h" set "SM_PATH=%SCRIPT_DIR%\deps\sourcemod"
 if not defined SM_PATH if exist "%SCRIPT_DIR%\sourcemod\public\smsdk_ext.h" set "SM_PATH=%SCRIPT_DIR%\sourcemod"
 if not defined SM_PATH if exist "%SCRIPT_DIR%\..\sourcemod\public\smsdk_ext.h" set "SM_PATH=%SCRIPT_DIR%\..\sourcemod"
-:sm_found
 
-set "MMS_PATH="
-if defined MMS_PATH goto :mms_found
-if exist "%SCRIPT_DIR%\deps\mmsource\core\metamod_plugins.cpp" set "MMS_PATH=%SCRIPT_DIR%\deps\mmsource"
+if not defined MMS_PATH if exist "%SCRIPT_DIR%\deps\mmsource\core\metamod_plugins.cpp" set "MMS_PATH=%SCRIPT_DIR%\deps\mmsource"
 if not defined MMS_PATH if exist "%SCRIPT_DIR%\mmsource\core\metamod_plugins.cpp" set "MMS_PATH=%SCRIPT_DIR%\mmsource"
 if not defined MMS_PATH if exist "%SCRIPT_DIR%\..\mmsource\core\metamod_plugins.cpp" set "MMS_PATH=%SCRIPT_DIR%\..\mmsource"
-:mms_found
 
-set "HL2_ROOT="
-if defined HL2_ROOT goto :hl2_found
-if exist "%SCRIPT_DIR%\deps\hl2sdk-css\public" set "HL2_ROOT=%SCRIPT_DIR%\deps"
+if not defined HL2_ROOT if exist "%SCRIPT_DIR%\deps\hl2sdk-css\public" set "HL2_ROOT=%SCRIPT_DIR%\deps"
 if not defined HL2_ROOT if exist "%SCRIPT_DIR%\hl2sdk-css\public" set "HL2_ROOT=%SCRIPT_DIR%"
 if not defined HL2_ROOT if exist "%SCRIPT_DIR%\..\hl2sdk-css\public" set "HL2_ROOT=%SCRIPT_DIR%\.."
-:hl2_found
 
 echo   SourceMod : %SM_PATH%
 if defined MMS_PATH (echo   Metamod   : %MMS_PATH%) else (echo   Metamod   : not found ^(optional^))
@@ -114,9 +105,14 @@ if exist "%SCRIPT_DIR%\addons\sourcemod\scripting\include\sendproxy.inc" copy /Y
 copy /Y NUL "%DIST%\addons\sourcemod\extensions\sendproxy.autoload" >nul
 if exist "%SCRIPT_DIR%\gamedata\sendproxy.txt" copy /Y "%SCRIPT_DIR%\gamedata\sendproxy.txt" "%DIST%\addons\sourcemod\gamedata\" >nul
 
+REM ---------- version ----------
+REM Extract SMEXT_CONF_VERSION from the extension config. The default
+REM delimiters of "for /f" are space and tab, so the third token is the
+REM quoted version string.
 set "VERSION=1.3.0"
-for /f "tokens=3 delims= " %%V in ('findstr /R /C:"SMEXT_CONF_VERSION" "%SCRIPT_DIR%\extension\sdk\smsdk_config.h"') do set "RAW=%%V"
-if defined RAW ( set "RAW=!RAW:"=!" & set "VERSION=!RAW!" )
+for /f "tokens=3" %%V in ('findstr /R /C:"SMEXT_CONF_VERSION" "%SCRIPT_DIR%\extension\sdk\smsdk_config.h"') do (
+  if not "%%~V"=="" set "VERSION=%%~V"
+)
 
 if "%DO_ZIP%"=="1" (
   powershell -NoProfile -Command "Compress-Archive -Path '%DIST%\*' -DestinationPath '%SCRIPT_DIR%\SendProxy-%VERSION%-all-windows.zip' -Force"
