@@ -41,23 +41,15 @@
 #include "server_class.h"
 #include "convar.h"
 #include "edict.h"
-#include <tier0/threadtools.h>
 #include <string>
+#include <mutex>
 #include <ISDKHooks.h>
 
 // The Source 2003 based SDKs (css/dods/hl2dm) do not ship Valve's
-// AUTO_LOCK_FM() macro, so provide a small equivalent built on top of
-// CThreadFastMutex from tier0/threadtools.h.
-class CAutoLockFM
-{
-public:
-	explicit CAutoLockFM(CThreadFastMutex &mutex) : m_mutex(mutex) { m_mutex.Lock(); }
-	~CAutoLockFM() { m_mutex.Unlock(); }
-private:
-	CThreadFastMutex &m_mutex;
-};
-
-#define AUTO_LOCK_FM(mutex) CAutoLockFM autoLock_##mutex(mutex)
+// AUTO_LOCK_FM() macro, and their tier0/threadtools.h cannot be used on
+// Linux either (the __inline_ThreadInterlocked* helpers it depends on are
+// not part of the public SDK). The C++11 mutex is used instead.
+#define AUTO_LOCK_FM(mtx) std::lock_guard<std::mutex> autoLock_##mtx(mtx)
 
 enum {
 	Prop_Int = 0,

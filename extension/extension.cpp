@@ -43,7 +43,7 @@
 SendProxyManager g_SendProxyManager;		/**< Global singleton for extension's main interface */
 SMEXT_LINK(&g_SendProxyManager);
 
-CThreadFastMutex g_WorkMutex;
+std::mutex g_WorkMutex;
 
 CUtlVector<SendPropHook> g_Hooks;
 CUtlVector<SendPropHookGamerules> g_HooksGamerules;

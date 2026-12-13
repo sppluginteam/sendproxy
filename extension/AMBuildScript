@@ -240,7 +240,12 @@ class ExtensionConfig(object):
 
   def configure_linux(self, cxx):
     cxx.defines += ['_LINUX', 'POSIX', 'LINUX']
-    cxx.linkflags += ['-Wl,--exclude-libs,ALL', '-lm']
+    cxx.cflags += ['-pthread']
+    # SourceMod links its own Linux binaries against a static libstdc++, so
+    # servers do not need libstdc++ installed. Do the same here.
+    cxx.linkflags += [
+      '-pthread', '-Wl,--exclude-libs,ALL', '-lm', '-static-libstdc++',
+    ]
     if cxx.vendor.name == 'gcc':
       cxx.linkflags += ['-static-libgcc']
     elif cxx.vendor.name == 'clang':
@@ -305,10 +310,24 @@ class ExtensionConfig(object):
       if builder.host.platform in ['linux', 'mac']:
         compiler.defines += ['NO_HOOK_MALLOC', 'NO_MALLOC_OVERRIDE']
 
+    # These defines mirror the ones SourceMod applies to its own HL2
+    # extensions (see hl2sdk-manifests/manifests/*.json). They matter for the
+    # ABI of the SDK headers, especially PLATFORM_64BITS/X64BITS.
+    compiler.defines += ['GAME_DLL', 'RAD_TELEMETRY_DISABLED']
+    if self.arch == 'x64':
+      compiler.defines += ['X64BITS', 'PLATFORM_64BITS']
+    compiler.defines += {
+      'css': ['CSTRIKE_DLL'],
+      'dods': ['DOD_DLL'],
+      'hl2dm': ['HL2_DLL', 'HL2MP'],
+    }.get(sdk.name, [])
+
     # ---- libraries ----------------------------------------------------
-    # AMBuild 2.2 removed the Dep() API, so plain path strings are used for
-    # the static libraries. AMBuild scans linkflags/postlink for paths and
-    # turns them into build dependencies automatically.
+    # The layout mirrors SourceMod's own HL2 SDK manifests:
+    #  * Windows links the static tier0/vstdlib import libraries.
+    #  * Linux links the matching shared objects. They have to be present
+    #    next to the binary, so they are symlinked into the build folder and
+    #    referenced by their bare file name.
     if builder.host.platform == 'linux':
       lib_folder = os.path.join(sdk.path, 'lib', 'public',
                                 'linux' if self.arch == 'x86' else 'linux64')
@@ -318,37 +337,27 @@ class ExtensionConfig(object):
     else:
       lib_folder = os.path.join(sdk.path, 'lib', 'public', self.arch)
 
-    if builder.host.platform in ['linux', 'mac']:
-      if self.arch == 'x64':
-        compiler.postlink += [
-          os.path.join(lib_folder, 'tier1.a'),
-          os.path.join(lib_folder, 'mathlib.a'),
-        ]
-      else:
-        compiler.postlink += [
-          os.path.join(lib_folder, 'tier1_i486.a'),
-          os.path.join(lib_folder, 'mathlib_i486.a'),
-        ]
-    elif builder.host.platform == 'windows':
-      for lib in ['tier0', 'tier1', 'vstdlib', 'mathlib']:
+    if builder.host.platform == 'windows':
+      for lib in ['tier0', 'vstdlib']:
         compiler.linkflags.append(
           os.path.join(lib_folder, lib) + '.lib')
+      return binary
 
-    # Runtime libraries that must be linked next to the binary. The linker
-    # only sees the bare file name; the symlink that provides it is added as
-    # a weak link dependency so that it is created before the link step runs.
     shared_libs = []
     if builder.host.platform == 'linux':
       shared_libs = ['libtier0_srv.so', 'libvstdlib_srv.so']
     elif builder.host.platform == 'mac':
       shared_libs = ['libtier0.dylib', 'libvstdlib.dylib']
 
+    # The symlinks live in the binary's own output folder, which has to be
+    # created first.
+    context.AddFolder(binary.localFolder)
     for library in shared_libs:
       source_path = os.path.join(lib_folder, library)
       output_path = os.path.join(binary.localFolder, library)
       symlink = context.AddSymlink(source_path, output_path)
       compiler.weaklinkdeps.append(symlink)
-      compiler.postlink.append(library)
+      compiler.linkflags[0:0] = [library]
 
     return binary
 
