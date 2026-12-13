@@ -365,4 +365,5 @@ BuildScripts = ['AMBuilder']
 if builder.backend == 'amb2':
   BuildScripts += ['PackageScript']
 
-builder.RunBuildScripts(BuildScripts, {'Extension': Extension})
+for script in BuildScripts:
+    builder.Build(script, {'Extension': Extension})
